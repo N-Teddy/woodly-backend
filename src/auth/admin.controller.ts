@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { SuccessDto } from '../common/responses.dto.js';
+import { ApiTags } from '@nestjs/swagger';
+import { MessageDto } from '../common/responses.dto.js';
 import { AdminOnly, Public } from './auth.decorators.js';
 import { LoginDto, LoginResponseDto, RegisterDto } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
@@ -13,18 +13,16 @@ export class AdminController {
   /** Only an admin can create another admin; woodly.sql explains how to create the first one. */
   @Post('register')
   @AdminOnly()
-  @ApiCreatedResponse({ type: SuccessDto })
-  async register(@Body() body: RegisterDto): Promise<SuccessDto> {
+  async register(@Body() body: RegisterDto): Promise<MessageDto> {
     await this.auth.register(body, 'admin');
-    return { error: false, message: 'Admin registered successfully.' };
+    return { message: 'Admin registered successfully.' };
   }
 
   @Post('login')
   @Public()
   @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: LoginResponseDto })
   async login(@Body() body: LoginDto): Promise<LoginResponseDto> {
     const token = await this.auth.login(body, 'admin');
-    return { error: false, message: 'Login successful.', token };
+    return { message: 'Login successful.', token };
   }
 }

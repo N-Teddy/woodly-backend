@@ -9,7 +9,7 @@ import {
   Put,
   UploadedFile,
 } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
 import { AdminOnly, Public } from '../auth/auth.decorators.js';
 import { UploadImage } from '../common/image-upload.js';
 import { ParseIdPipe } from '../common/parse-id.pipe.js';
@@ -26,27 +26,25 @@ export class CategoriesController {
   @Post('addCategories')
   @AdminOnly()
   @UploadImage('categoryImage')
-  @ApiCreatedResponse({ type: Category })
-  create(
+  async create(
     @Body() { categoryName }: CreateCategoryDto,
     @UploadedFile() file: Express.Multer.File | undefined,
-  ): Promise<Category> {
+  ): Promise<CategoryResponseDto> {
     if (!file) {
       throw new BadRequestException('categoryName and categoryImage are required.');
     }
-    return this.categories.create(categoryName, file.filename);
+    const data = await this.categories.create(categoryName, file.filename);
+    return { message: 'Category created.', data };
   }
 
   @Get('getAll')
   @Public()
-  @ApiOkResponse({ type: [Category] })
   findAll(): Promise<Category[]> {
     return this.categories.findAll();
   }
 
   @Get('getOne/:id')
   @Public()
-  @ApiOkResponse({ type: Category })
   findOne(@Param('id', ParseIdPipe) id: number): Promise<Category> {
     return this.categories.findOne(id);
   }
@@ -54,21 +52,19 @@ export class CategoriesController {
   @Put('update/:id')
   @AdminOnly()
   @UploadImage('categoryImage')
-  @ApiOkResponse({ type: CategoryResponseDto })
   async update(
     @Param('id', ParseIdPipe) id: number,
     @Body() { categoryName }: UpdateCategoryDto,
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<CategoryResponseDto> {
     const data = await this.categories.update(id, categoryName, file?.filename);
-    return { message: 'Category updated successfully!', data };
+    return { message: 'Category updated.', data };
   }
 
   @Delete('delete/:id')
   @AdminOnly()
-  @ApiOkResponse({ type: MessageDto })
   async remove(@Param('id', ParseIdPipe) id: number): Promise<MessageDto> {
     await this.categories.remove(id);
-    return { message: 'Category deleted successfully!' };
+    return { message: 'Category deleted.' };
   }
 }

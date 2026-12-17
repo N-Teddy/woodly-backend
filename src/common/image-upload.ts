@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   applyDecorators,
@@ -45,28 +45,34 @@ const imageOptions: MulterOptions = {
   limits: { fileSize: 5 * 1024 * 1024 },
 };
 
+const logger = new Logger('Uploads');
+
+/** Never fails, because the database change it follows is already done. */
+export async function deleteImages(fileNames: string[]): Promise<void> {
+  await Promise.all(
+    fileNames.map((fileName) =>
+      // force: the file may already be gone
+      rm(join(uploadsDir, fileName), { force: true }).catch((error: unknown) => {
+        logger.error(error);
+      }),
+    ),
+  );
+}
+
 /** Delete the uploaded files when the request ends up rejected. */
 @Injectable()
 class DiscardRejectedFiles implements NestInterceptor {
-  private readonly logger = new Logger(DiscardRejectedFiles.name);
-
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const http = context.switchToHttp();
     const { file, files } = http.getRequest<Request>();
     const response = http.getResponse<Response>();
-    const uploaded = [file, ...(Array.isArray(files) ? files : [])];
+    const uploaded = [file, ...(Array.isArray(files) ? files : [])].flatMap((item) =>
+      item ? [item.filename] : [],
+    );
 
     response.on('finish', () => {
-      if (response.statusCode < 400) {
-        return;
-      }
-      for (const { path } of uploaded.filter((item) => item !== undefined)) {
-        // force: Nest itself removes the files of a request that fails validation
-        rm(path, { force: true }, (error) => {
-          if (error) {
-            this.logger.error(error);
-          }
-        });
+      if (response.statusCode >= 400) {
+        void deleteImages(uploaded);
       }
     });
     return next.handle();

@@ -1,11 +1,7 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { orNotFound } from '../common/not-found.js';
 import { UsersService } from '../users/users.service.js';
 import type { CreateCommentDto } from './blog.dto.js';
 import { BlogPost } from './blog-post.entity.js';
@@ -32,13 +28,12 @@ export class CommentsService {
   }
 
   async remove(userId: number, commentId: number): Promise<void> {
-    const comment = await this.comments.findOneBy({ commentId });
-    if (!comment) {
-      throw new NotFoundException('Comment not found');
-    }
-    if (comment.userId !== userId && !(await this.users.isAdmin(userId))) {
-      throw new ForbiddenException('You can only delete your own comments.');
-    }
+    const comment = orNotFound(await this.comments.findOneBy({ commentId }), 'Comment');
+    await this.users.assertOwnerOrAdmin(
+      userId,
+      comment.userId,
+      'You can only delete your own comments.',
+    );
     await this.comments.delete({ commentId });
   }
 }

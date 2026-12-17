@@ -1,60 +1,59 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { ArrayNotEmpty, IsInt, IsNotEmpty, IsString } from 'class-validator';
 import { MessageDto } from '../common/responses.dto.js';
-import { ToArray, ToNumber } from '../common/transforms.js';
+import { IsInteger, IsNameList, IsText } from '../common/validation.js';
+import { BlogCategory } from './blog-category.entity.js';
+import { BlogPost } from './blog-post.entity.js';
+import { BlogTag } from './blog-tag.entity.js';
 import { Comment } from './comment.entity.js';
 
 export class CreatePostDto {
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsText()
   title!: string;
 
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsText()
   content!: string;
 
-  @ApiProperty({ type: [String], description: 'One or more blog category names' })
-  @ToArray()
-  @IsString({ each: true })
-  @ArrayNotEmpty()
+  @IsNameList()
   category!: string[];
 
-  @ApiProperty({ type: [String], description: 'One or more tag names' })
-  @ToArray()
-  @IsString({ each: true })
-  @ArrayNotEmpty()
+  @IsNameList()
   tag!: string[];
 }
 
 export class CreateTagDto {
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsText()
   tagName!: string;
 }
 
 export class CreateBlogCategoryDto {
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsText()
   categoryName!: string;
 }
 
 export class CreateCommentDto {
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsText()
   content!: string;
 
-  @ApiProperty({ type: 'integer' })
-  @ToNumber()
-  @IsInt()
+  @IsInteger()
   blogPostId!: number;
 }
 
 export class CommentResponseDto extends MessageDto {
-  @ApiProperty({ type: Comment })
   data!: Comment;
+}
+
+export class BlogPostDetailsDto extends BlogPost {
+  override Tags!: BlogTag[];
+  override Categories!: BlogCategory[];
+}
+
+export class BlogPostResponseDto extends MessageDto {
+  data!: BlogPostDetailsDto;
+}
+
+export class TagResponseDto extends MessageDto {
+  data!: BlogTag;
+}
+
+export class BlogCategoryResponseDto extends MessageDto {
+  data!: BlogCategory;
 }

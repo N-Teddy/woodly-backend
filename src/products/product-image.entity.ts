@@ -12,7 +12,6 @@ import { Product } from './product.entity.js';
 
 @Entity('productImage')
 export class ProductImage extends Timestamps {
-  @ApiProperty()
   @PrimaryGeneratedColumn()
   productImageId!: number;
 
@@ -20,7 +19,6 @@ export class ProductImage extends Timestamps {
   @Column({ type: 'varchar' })
   imageUrl!: string;
 
-  @ApiProperty()
   @Column({ type: 'integer' })
   productId!: number;
 

@@ -1,27 +1,25 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsByteLength, IsEmail, Matches, MaxLength, MinLength } from 'class-validator';
-import { SuccessDto } from '../common/responses.dto.js';
-
-const IsNotBlank = () => Matches(/\S/, { message: '$property must not be blank' });
+import { IsByteLength, IsEmail, MaxLength, MinLength } from 'class-validator';
+import { MessageDto } from '../common/responses.dto.js';
+import { IsText } from '../common/validation.js';
 
 export class LoginDto {
   @ApiProperty({ example: 'ada@example.com' })
-  @IsNotBlank()
+  @IsText()
   email!: string;
 
-  @ApiProperty()
-  @IsNotBlank()
+  @IsText()
   password!: string;
 }
 
 export class RegisterDto {
   @ApiProperty({ example: 'Ada' })
-  @IsNotBlank()
+  @IsText()
   @MaxLength(255)
   firstName!: string;
 
   @ApiProperty({ example: 'Lovelace' })
-  @IsNotBlank()
+  @IsText()
   @MaxLength(255)
   lastName!: string;
 
@@ -30,18 +28,17 @@ export class RegisterDto {
   email!: string;
 
   @ApiProperty({ example: '+237600000000' })
-  @IsNotBlank()
+  @IsText()
   @MaxLength(255)
   phone!: string;
 
   @ApiProperty({ minLength: 8, description: 'At most 72 bytes; bcrypt ignores the rest' })
-  @IsNotBlank()
+  @IsText()
   @MinLength(8)
   @IsByteLength(0, 72)
   password!: string;
 }
 
-export class LoginResponseDto extends SuccessDto {
-  @ApiProperty()
+export class LoginResponseDto extends MessageDto {
   token!: string;
 }

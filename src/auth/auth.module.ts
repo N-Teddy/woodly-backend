@@ -1,10 +1,9 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { rateLimit } from 'express-rate-limit';
 import type { ErrorDto } from '../common/responses.dto.js';
-import type { Env } from '../config/env.js';
+import { env } from '../config/env.js';
 import { UsersModule } from '../users/users.module.js';
 import { AdminController } from './admin.controller.js';
 import { AuthController } from './auth.controller.js';
@@ -29,13 +28,7 @@ const limitFailedLogins = rateLimit({
 @Module({
   imports: [
     UsersModule,
-    JwtModule.registerAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
-        secret: config.get('JWT_SECRET', { infer: true }),
-        signOptions: { expiresIn: '1h' },
-      }),
-    }),
+    JwtModule.register({ secret: env.JWT_SECRET, signOptions: { expiresIn: '1h' } }),
   ],
   controllers: [AuthController, AdminController],
   providers: [AuthService, { provide: APP_GUARD, useClass: AuthGuard }],

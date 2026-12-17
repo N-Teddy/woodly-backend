@@ -9,13 +9,17 @@ import {
   Put,
   UploadedFiles,
 } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
 import { AdminOnly, Public } from '../auth/auth.decorators.js';
 import { UploadImages } from '../common/image-upload.js';
 import { ParseIdPipe } from '../common/parse-id.pipe.js';
-import { SuccessDto } from '../common/responses.dto.js';
-import { Product } from './product.entity.js';
-import { CreateProductDto, ProductResponseDto, UpdateProductDto } from './products.dto.js';
+import { MessageDto } from '../common/responses.dto.js';
+import {
+  CreateProductDto,
+  ProductDetailsDto,
+  ProductResponseDto,
+  UpdateProductDto,
+} from './products.dto.js';
 import { ProductsService } from './products.service.js';
 
 @ApiTags('Products')
@@ -26,7 +30,6 @@ export class ProductsController {
   @Post('create')
   @AdminOnly()
   @UploadImages('images', 10)
-  @ApiCreatedResponse({ type: ProductResponseDto })
   async create(
     @Body() body: CreateProductDto,
     @UploadedFiles() files: Express.Multer.File[] = [],
@@ -34,43 +37,39 @@ export class ProductsController {
     if (files.length === 0) {
       throw new BadRequestException('At least one image is required.');
     }
-    const product = await this.products.create(body, fileNames(files));
-    return { message: 'Product created successfully!', product };
+    const data = await this.products.create(body, fileNames(files));
+    return { message: 'Product created.', data };
   }
 
   @Get('getAll')
   @Public()
-  @ApiOkResponse({ type: [Product] })
-  findAll(): Promise<Product[]> {
+  findAll(): Promise<ProductDetailsDto[]> {
     return this.products.findAll();
   }
 
   @Get('getOne/:id')
   @Public()
-  @ApiOkResponse({ type: Product })
-  findOne(@Param('id', ParseIdPipe) id: number): Promise<Product> {
+  findOne(@Param('id', ParseIdPipe) id: number): Promise<ProductDetailsDto> {
     return this.products.findOne(id);
   }
 
   @Put('update/:id')
   @AdminOnly()
   @UploadImages('images', 10)
-  @ApiOkResponse({ type: ProductResponseDto })
   async update(
     @Param('id', ParseIdPipe) id: number,
     @Body() body: UpdateProductDto,
     @UploadedFiles() files: Express.Multer.File[] = [],
   ): Promise<ProductResponseDto> {
-    const product = await this.products.update(id, body, fileNames(files));
-    return { message: 'Product updated successfully', product };
+    const data = await this.products.update(id, body, fileNames(files));
+    return { message: 'Product updated.', data };
   }
 
   @Delete('delete/:id')
   @AdminOnly()
-  @ApiOkResponse({ type: SuccessDto })
-  async remove(@Param('id', ParseIdPipe) id: number): Promise<SuccessDto> {
+  async remove(@Param('id', ParseIdPipe) id: number): Promise<MessageDto> {
     await this.products.remove(id);
-    return { error: false, message: 'Product was successfully deleted.' };
+    return { message: 'Product deleted.' };
   }
 }
 

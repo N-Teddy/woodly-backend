@@ -1,7 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { findAllByName } from '../common/find-all-by-name.js';
+import { deleteImages } from '../common/image-upload.js';
+import { deleteOrNotFound, orNotFound } from '../common/not-found.js';
 import { Category } from './category.entity.js';
 
 @Injectable()
@@ -13,11 +15,7 @@ export class CategoriesService {
   }
 
   async findOne(categoryId: number): Promise<Category> {
-    const category = await this.categories.findOneBy({ categoryId });
-    if (!category) {
-      throw new NotFoundException('Category not found.');
-    }
-    return category;
+    return orNotFound(await this.categories.findOneBy({ categoryId }), 'Category');
   }
 
   findByNames(names: string[]): Promise<Category[]> {
@@ -31,15 +29,20 @@ export class CategoriesService {
   /** A blank name or a missing image keeps the current one. */
   async update(categoryId: number, name?: string, image?: string): Promise<Category> {
     const category = await this.findOne(categoryId);
-    category.categoryName = name || category.categoryName;
-    category.categoryImage = image ?? category.categoryImage;
-    return this.categories.save(category);
+    const oldImage = category.categoryImage;
+    category.categoryName = name?.trim() || category.categoryName;
+    category.categoryImage = image ?? oldImage;
+
+    const saved = await this.categories.save(category);
+    if (image) {
+      await deleteImages([oldImage]);
+    }
+    return saved;
   }
 
   async remove(categoryId: number): Promise<void> {
-    const { affected } = await this.categories.delete({ categoryId });
-    if (!affected) {
-      throw new NotFoundException('Category not found.');
-    }
+    const { categoryImage } = await this.findOne(categoryId);
+    await deleteOrNotFound(this.categories, { categoryId }, 'Category');
+    await deleteImages([categoryImage]);
   }
 }

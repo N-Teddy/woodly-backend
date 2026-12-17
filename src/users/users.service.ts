@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { type EntityManager, Repository } from 'typeorm';
 import { User } from './user.entity.js';
@@ -19,6 +19,12 @@ export class UsersService {
 
   isAdmin(userId: number): Promise<boolean> {
     return this.users.existsBy({ userId, userType: 'admin' });
+  }
+
+  async assertOwnerOrAdmin(userId: number, ownerId: number, message: string): Promise<void> {
+    if (userId !== ownerId && !(await this.isAdmin(userId))) {
+      throw new ForbiddenException(message);
+    }
   }
 
   /**

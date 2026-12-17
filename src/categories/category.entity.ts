@@ -4,11 +4,9 @@ import { Timestamps } from '../common/timestamps.entity.js';
 
 @Entity('category')
 export class Category extends Timestamps {
-  @ApiProperty()
   @PrimaryGeneratedColumn()
   categoryId!: number;
 
-  @ApiProperty()
   @Column({ type: 'citext', unique: true })
   categoryName!: string;
 

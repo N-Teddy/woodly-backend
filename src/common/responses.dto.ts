@@ -1,17 +1,15 @@
-import { ApiProperty } from '@nestjs/swagger';
-
+/**
+ * Every route answers in one of these ways:
+ * - reading: the record, or a list of records
+ * - creating and updating: { message, data }
+ * - deleting: { message }
+ * - login: { message, token }
+ * - any failure: { error: true, message }
+ */
 export class MessageDto {
-  @ApiProperty()
   message!: string;
 }
 
-export class SuccessDto extends MessageDto {
-  @ApiProperty({ example: false })
-  error!: false;
-}
-
-/** The body of every failed request. */
 export class ErrorDto extends MessageDto {
-  @ApiProperty({ example: true })
   error!: true;
 }

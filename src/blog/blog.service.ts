@@ -1,13 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { findAllByName } from '../common/find-all-by-name.js';
-import type { CreatePostDto } from './blog.dto.js';
+import { loaded } from '../common/loaded.js';
+import { deleteOrNotFound, orNotFound } from '../common/not-found.js';
+import type { BlogPostDetailsDto, CreatePostDto } from './blog.dto.js';
 import { BlogCategory } from './blog-category.entity.js';
 import { BlogPost } from './blog-post.entity.js';
 import { BlogTag } from './blog-tag.entity.js';
 
 const relations = { Tags: true, Categories: true };
+
+const toDetails = (post: BlogPost) => loaded(post, 'Tags', 'Categories');
 
 @Injectable()
 export class BlogService {
@@ -20,7 +24,7 @@ export class BlogService {
   async create(
     userId: number,
     { title, content, category, tag }: CreatePostDto,
-  ): Promise<BlogPost> {
+  ): Promise<BlogPostDetailsDto> {
     return this.posts.save({
       title,
       content,
@@ -30,23 +34,18 @@ export class BlogService {
     });
   }
 
-  findAll(): Promise<BlogPost[]> {
-    return this.posts.find({ relations, order: { blogPostId: 'ASC' } });
+  async findAll(): Promise<BlogPostDetailsDto[]> {
+    const posts = await this.posts.find({ relations, order: { blogPostId: 'ASC' } });
+    return posts.map(toDetails);
   }
 
-  async findOne(blogPostId: number): Promise<BlogPost> {
+  async findOne(blogPostId: number): Promise<BlogPostDetailsDto> {
     const post = await this.posts.findOne({ where: { blogPostId }, relations });
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-    return post;
+    return toDetails(orNotFound(post, 'Post'));
   }
 
   async remove(blogPostId: number): Promise<void> {
-    const { affected } = await this.posts.delete({ blogPostId });
-    if (!affected) {
-      throw new NotFoundException('Post not found');
-    }
+    await deleteOrNotFound(this.posts, { blogPostId }, 'Post');
   }
 
   createTag(tagName: string): Promise<BlogTag> {

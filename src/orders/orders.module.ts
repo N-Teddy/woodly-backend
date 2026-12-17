@@ -5,10 +5,9 @@ import { Order } from './order.entity.js';
 import { OrderItem } from './order-item.entity.js';
 import { OrdersController } from './orders.controller.js';
 import { OrdersService } from './orders.service.js';
-import { Payment } from './payment.entity.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Order, OrderItem, Payment]), UsersModule],
+  imports: [TypeOrmModule.forFeature([Order, OrderItem]), UsersModule],
   controllers: [OrdersController],
   providers: [OrdersService],
 })

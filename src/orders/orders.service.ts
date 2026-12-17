@@ -1,11 +1,15 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { CartItem } from '../cart/cart-item.entity.js';
+import { loaded } from '../common/loaded.js';
+import { deleteOrNotFound } from '../common/not-found.js';
+import { checkStock } from '../products/check-stock.js';
 import { Product } from '../products/product.entity.js';
 import { UsersService } from '../users/users.service.js';
 import { Order } from './order.entity.js';
 import { OrderItem } from './order-item.entity.js';
+import type { OrderDetailsDto } from './orders.dto.js';
 
 @Injectable()
 export class OrdersService {
@@ -25,7 +29,7 @@ export class OrdersService {
 
       const cartItems = await manager.findBy(CartItem, { userId });
       if (cartItems.length === 0) {
-        throw new BadRequestException('Your cart is empty');
+        throw new BadRequestException('Your cart is empty.');
       }
 
       // Locked in id order so that two checkouts cannot deadlock
@@ -41,11 +45,7 @@ export class OrdersService {
         if (!product) {
           throw new BadRequestException('A product in your cart is no longer available.');
         }
-        if (product.stock < quantity) {
-          throw new BadRequestException(
-            `Only ${product.stock} of ${product.productName} in stock.`,
-          );
-        }
+        checkStock(product, quantity);
         return { productId, quantity, price: product.price };
       });
 
@@ -65,17 +65,15 @@ export class OrdersService {
     });
   }
 
-  findAll(): Promise<Order[]> {
-    return this.orders.find({
+  async findAll(): Promise<OrderDetailsDto[]> {
+    const orders = await this.orders.find({
       relations: { OrderItems: true },
       order: { orderId: 'ASC', OrderItems: { orderItemId: 'ASC' } },
     });
+    return orders.map((order) => loaded(order, 'OrderItems'));
   }
 
   async remove(orderId: number): Promise<void> {
-    const { affected } = await this.orders.delete({ orderId });
-    if (!affected) {
-      throw new NotFoundException('Order not found');
-    }
+    await deleteOrNotFound(this.orders, { orderId }, 'Order');
   }
 }

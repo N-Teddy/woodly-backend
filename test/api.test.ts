@@ -9,14 +9,11 @@ import { JwtService } from '@nestjs/jwt';
 import { Client } from 'pg';
 import type { AuthUser } from '../src/auth/auth.decorators.ts';
 import type { LoginResponseDto } from '../src/auth/auth.dto.ts';
-import type { CommentResponseDto } from '../src/blog/blog.dto.ts';
-import type { BlogPost } from '../src/blog/blog-post.entity.ts';
-import type { CartItemDataDto, CartItemUpdatedDto, UserCartItemDto } from '../src/cart/cart.dto.ts';
+import type { BlogPostResponseDto, CommentResponseDto } from '../src/blog/blog.dto.ts';
+import type { CartItemDto, CartItemResponseDto } from '../src/cart/cart.dto.ts';
 import type { CategoryResponseDto } from '../src/categories/categories.dto.ts';
-import type { Category } from '../src/categories/category.entity.ts';
 import type { ErrorDto } from '../src/common/responses.dto.ts';
-import type { Order } from '../src/orders/order.entity.ts';
-import type { OrderPlacedDto } from '../src/orders/orders.dto.ts';
+import type { OrderDetailsDto, OrderPlacedDto } from '../src/orders/orders.dto.ts';
 import type { Product } from '../src/products/product.entity.ts';
 import type { ProductResponseDto } from '../src/products/products.dto.ts';
 import type { ReviewResponseDto } from '../src/reviews/reviews.dto.ts';
@@ -25,6 +22,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 type Route = [method: Method, url: string];
 type Fields = Record<string, unknown>;
 interface Options {
+  headers?: Record<string, string>;
   body?: FormData | Fields | string;
   token?: string;
 }
@@ -41,6 +39,7 @@ Object.assign(process.env, {
   DATABASE_NAME: 'woodly_test',
   PORT: '5055',
   JWT_SECRET: 'test-secret',
+  TRUST_PROXY_HOPS: '1',
 });
 
 const jwt = new JwtService({ secret: 'test-secret' });
@@ -60,11 +59,16 @@ let alice: Account;
 let bob: Account;
 
 /** T is the body that the test expects; the assertions check it. */
-const call = async <T = unknown>(method: Method, url: string, { body, token }: Options = {}) => {
+const call = async <T = unknown>(
+  method: Method,
+  url: string,
+  { body, token, headers }: Options = {},
+) => {
   const isForm = body instanceof FormData;
   const response = await fetch(`${base}/api${url}`, {
     method,
     headers: {
+      ...headers,
       ...(body && !isForm && { 'content-type': 'application/json' }),
       ...(token && { authorization: `Bearer ${token}` }),
     },
@@ -127,11 +131,11 @@ const productForm = (fields: ProductFields, files = [image()]) => {
 };
 const newProduct = async (productName: string, fields?: ProductFields, files?: Blob[]) => {
   const body = productForm({ productName, ...fields }, files);
-  const { product } = await expectStatus<ProductResponseDto>(201, 'POST', '/product/create', {
+  const { data } = await expectStatus<ProductResponseDto>(201, 'POST', '/product/create', {
     token: admin.token,
     body,
   });
-  return product;
+  return data;
 };
 const stockOf = async (id: number) =>
   (await expectStatus<Product>(200, 'GET', `/product/getOne/${id}`)).stock;
@@ -276,10 +280,15 @@ test('categories: unique names, partial update, protected while in use', async (
     token,
     body: categoryForm('NoImage', null),
   });
-  const lamps = await expectStatus<Category>(201, 'POST', '/category/addCategories', {
-    token,
-    body: categoryForm('Lamps'),
-  });
+  const { data: lamps } = await expectStatus<CategoryResponseDto>(
+    201,
+    'POST',
+    '/category/addCategories',
+    {
+      token,
+      body: categoryForm('Lamps'),
+    },
+  );
   const url = `/category/update/${lamps.categoryId}`;
   await expectStatus(409, 'PUT', url, { token, body: categoryForm('Tables') });
   const { data } = await expectStatus<CategoryResponseDto>(200, 'PUT', url, {
@@ -308,6 +317,7 @@ test('products: invalid input is rejected and leaves no files', async () => {
   await create(400, { category: 'Nope' });
   await create(400, { category: ['Chairs', 'Nope'] });
   for (const price of ['-5', 'abc', 'NaN', '99999999999']) await create(400, { price });
+  await create(400, { productName: '  ' });
   for (const stock of ['-1', '1.5', 'abc']) await create(400, { stock });
   await create(400, { productName: 'a\u0000b' });
   await create(400, {}, []);
@@ -342,7 +352,7 @@ test('products: update keeps the name, images are optional, category and images 
   const before = await newProduct('Desk', {}, [image(), image()]);
   const url = `/product/update/${before.productId}`;
 
-  let { product } = await expectStatus<ProductResponseDto>(200, 'PUT', url, {
+  let { data: product } = await expectStatus<ProductResponseDto>(200, 'PUT', url, {
     token,
     body: productForm({ productName: 'Desk', price: '12.50', category: 'Tables' }, []),
   });
@@ -352,12 +362,18 @@ test('products: update keeps the name, images are optional, category and images 
   );
   assert.deepEqual(product.Images, before.Images);
 
-  ({ product } = await expectStatus<ProductResponseDto>(200, 'PUT', url, {
+  ({ data: product } = await expectStatus<ProductResponseDto>(200, 'PUT', url, {
     token,
     body: productForm({ productName: 'Desk', category: ['Chairs', 'Tables'] }),
   }));
   assert.equal(product.Images.length, 1);
   assert.equal(product.Categories.length, 2);
+  // the two replaced images are gone, the new one is there
+  const files = readdirSync(uploadsDir);
+  assert.deepEqual(
+    [...before.Images, ...product.Images].map(({ imageUrl }) => files.includes(imageUrl)),
+    [false, false, true],
+  );
 
   await expectStatus(409, 'PUT', url, { token, body: productForm({ productName: 'Oak' }) });
   await expectStatus(404, 'PUT', '/product/update/999999', {
@@ -366,11 +382,35 @@ test('products: update keeps the name, images are optional, category and images 
   });
 });
 
+test('deleted products and categories take their images with them', async () => {
+  const { token } = admin;
+  const filesBefore = newUploads().length;
+  const { data } = await expectStatus<CategoryResponseDto>(201, 'POST', '/category/addCategories', {
+    token,
+    body: categoryForm('Temporary'),
+  });
+  const product = await newProduct('Temporary', { category: 'Temporary' }, [image(), image()]);
+  assert.equal(newUploads().length, filesBefore + 3);
+
+  // refused while in use: the image must survive
+  await expectStatus(409, 'DELETE', `/category/delete/${data.categoryId}`, { token });
+  assert.equal(newUploads().length, filesBefore + 3);
+
+  await expectStatus(200, 'PUT', `/category/update/${data.categoryId}`, {
+    token,
+    body: categoryForm('Temporary'),
+  });
+  assert.equal(newUploads().length, filesBefore + 3);
+  await expectStatus(200, 'DELETE', `/product/delete/${product.productId}`, { token });
+  await expectStatus(200, 'DELETE', `/category/delete/${data.categoryId}`, { token });
+  assert.equal(newUploads().length, filesBefore);
+});
+
 test('cart: works with a login token, merges duplicates and respects stock', async () => {
   const { productId } = await newProduct('CartItem');
   const { token } = alice;
   const add = (status: number, body: Fields) =>
-    expectStatus<CartItemDataDto>(status, 'POST', '/cart/create', { token, body });
+    expectStatus<CartItemResponseDto>(status, 'POST', '/cart/create', { token, body });
 
   const { data } = await add(201, { productId, quantity: 2 });
   assert.equal((await add(201, { productId, quantity: 1 })).data.cartItemId, data.cartItemId);
@@ -381,13 +421,13 @@ test('cart: works with a login token, merges duplicates and respects stock', asy
 
   const url = `/cart/update/${data.cartItemId}`;
   assert.equal(
-    (await expectStatus<CartItemUpdatedDto>(200, 'PUT', url, { token, body: { quantity: 5 } }))
-      .cartItem.quantity,
+    (await expectStatus<CartItemResponseDto>(200, 'PUT', url, { token, body: { quantity: 5 } }))
+      .data.quantity,
     5,
   );
   await expectStatus(400, 'PUT', url, { token, body: { quantity: 6 } });
 
-  const cart = await expectStatus<UserCartItemDto[]>(200, 'GET', '/cart/getUserCart', { token });
+  const cart = await expectStatus<CartItemDto[]>(200, 'GET', '/cart/getUserCart', { token });
   assert.deepEqual(
     cart.map((item) => [item.productName, item.quantity, item.price, item.Images.length]),
     [['CartItem', 5, '10.00', 1]],
@@ -408,7 +448,7 @@ test('cart: simultaneous adds of one product stay in one row', async () => {
     Array.from({ length: 8 }, () => call('POST', '/cart/create', { token: alice.token, body })),
   );
   assert.equal(results.filter(({ status }) => status === 201).length, 5); // the stock
-  const cart = await expectStatus<UserCartItemDto[]>(200, 'GET', '/cart/getUserCart', {
+  const cart = await expectStatus<CartItemDto[]>(200, 'GET', '/cart/getUserCart', {
     token: alice.token,
   });
   assert.deepEqual(
@@ -436,7 +476,7 @@ test('checkout: one cart gives one order and reduces stock', async () => {
     );
     assert.equal(await stockOf(productId), 50 - 3 * round);
   }
-  const orders = await expectStatus<Order[]>(200, 'GET', '/checkout/getAll', {
+  const orders = await expectStatus<OrderDetailsDto[]>(200, 'GET', '/checkout/getAll', {
     token: admin.token,
   });
   assert.equal(orders.length, 10);
@@ -464,7 +504,8 @@ test('checkout: buyers cannot oversell, and a failure changes nothing', async ()
     }
   }
   const count = async () =>
-    (await expectStatus<Order[]>(200, 'GET', '/checkout/getAll', { token: admin.token })).length;
+    (await expectStatus<OrderDetailsDto[]>(200, 'GET', '/checkout/getAll', { token: admin.token }))
+      .length;
   const ordersBefore = await count();
   const results = await Promise.all(
     [alice, bob].map(({ token }) => call<OrderPlacedDto>('POST', '/checkout', { token })),
@@ -477,11 +518,11 @@ test('checkout: buyers cannot oversell, and a failure changes nothing', async ()
   assert.deepEqual([await stockOf(first.productId), await stockOf(second.productId)], [0, 0]);
 
   const loser = results[0]?.status === 400 ? alice : bob;
-  const cart = await expectStatus<UserCartItemDto[]>(200, 'GET', '/cart/getUserCart', {
+  const cart = await expectStatus<CartItemDto[]>(200, 'GET', '/cart/getUserCart', {
     token: loser.token,
   });
   assert.equal(cart.length, 2);
-  const orderId = results.find(({ status }) => status === 201)?.body.orderId;
+  const orderId = results.find(({ status }) => status === 201)?.body.data.orderId;
   await expectStatus(200, 'DELETE', `/checkout/delete/${orderId}`, { token: admin.token });
   await expectStatus(404, 'DELETE', `/checkout/delete/${orderId}`, { token: admin.token });
 });
@@ -522,11 +563,11 @@ test('blog posts and comments', async () => {
   await expectStatus(201, 'POST', '/index/blog', { token, body: { categoryName: 'News' } });
 
   const add = (status: number, body?: Fields) =>
-    expectStatus<BlogPost>(status, 'POST', '/blog/create', {
+    expectStatus<BlogPostResponseDto>(status, 'POST', '/blog/create', {
       token,
       body: { title: 'Hello', content: 'c', category: ['news'], tag: ['Wood', 'home'], ...body },
     });
-  const post = await add(201, { userId: alice.userId });
+  const { data: post } = await add(201, { userId: alice.userId });
   assert.equal(post.userId, admin.userId);
   assert.deepEqual([post.Categories[0]?.categoryName, post.Tags.length], ['News', 2]);
   await add(201, { title: 'Single names', category: 'News', tag: 'wood' });
@@ -593,15 +634,29 @@ test('repeated failed logins are blocked', async () => {
   }
   assert.equal(statuses[0], 400);
   assert.equal(statuses.at(-1), 429);
+  // another visitor behind the same proxy can still log in
+  await expectStatus(200, 'POST', '/auth/login', {
+    body: person('bob'),
+    headers: { 'x-forwarded-for': '203.0.113.7' },
+  });
 });
 
 test('the API documentation covers every route and marks the public ones', async () => {
   const response = await fetch(`${base}/api/docs-json`);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const { paths } = (await response.json()) as {
+  const { paths, components } = (await response.json()) as {
     paths: Record<string, Record<string, { security?: object[] }>>;
+    components: { schemas: Record<string, { required?: string[] }> };
   };
   assert.equal(Object.values(paths).flatMap((path) => Object.keys(path)).length, 36);
+  assert.deepEqual(components.schemas.CreateProductDto?.required?.toSorted(), [
+    'category',
+    'description',
+    'images',
+    'price',
+    'productName',
+    'stock',
+  ]);
   assert.deepEqual(paths['/api/product/getAll']?.get?.security, [{}]);
   assert.equal(paths['/api/checkout']?.post?.security, undefined); // the default: a login
 });
