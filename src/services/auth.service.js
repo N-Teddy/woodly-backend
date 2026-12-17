@@ -2,75 +2,40 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../../config/database');
 const User = require('../models/User');
+const { HttpError } = require('../middlewares/error.middleware');
 
+const register = async ({ firstName, lastName, email, phone, password }, userType) => {
+    // Only these fields are stored, so a request cannot choose its own userType or id
+    await db.getRepository(User).insert({
+        firstName, lastName, email, phone, userType,
+        password: await bcrypt.hash(password, 10)
+    });
+}
 
-const hashPassword = async (password) => {
-    try {
-        const salt = await bcrypt.genSalt(10);
-        return await bcrypt.hash(password, salt);
-    } catch (error) {
-        throw new Error('Invalid password: ' + error.message);
+const login = async (email, password, requiredType) => {
+    const user = await db.getRepository(User).findOne({ where: { email } });
+
+    if (!user || !await bcrypt.compare(password, user.password)
+        || (requiredType && user.userType !== requiredType)) {
+        throw new HttpError(400, 'Invalid email or password.');
+    }
+
+    return jwt.sign(
+        { userId: user.userId, firstName: user.firstName, lastName: user.lastName },
+        process.env.JWT_SECRET,
+        { expiresIn: '1h' }
+    );
+}
+
+const isAdmin = (userId) => db.getRepository(User).existsBy({ userId, userType: 'admin' });
+
+// Makes cart changes and checkouts of one user run one after the other.
+// Call it first in the transaction.
+const lockUser = async (manager, userId) => {
+    const user = await manager.findOne(User, { where: { userId }, lock: { mode: 'for_no_key_update' } });
+    if (!user) {
+        throw new HttpError(401, 'This account no longer exists.');
     }
 }
 
-const hashCompare = async (value, hash) => {
-    try {
-        return await bcrypt.compare(value, hash);
-    } catch (error) {
-        return false;
-    }
-}
-
-const verifyIfIsUnique = async (field, value) => {
-
-    return await db.getRepository(User).findOne({ where: { [field]: value } });
-    
-}
-
-const register = async (data) => {
-
-    const password = await hashPassword(data.password);
-    data.password = password;
-
-    await db.getRepository(User).insert(data);
-    return {
-        error: false,
-        message: 'User registered successfully.'
-    }
-}
-
-const login = async (user, password) => {
-
-    try {
-        const compare = await hashCompare(password, user.password);
-        if (!compare) {
-            return {
-                error: true,
-                message: 'Invalid email or password.'
-            }
-        }
-
-        const getUserInfo = await db.getRepository(User).findOne({ where: { email: user.email } });
-
-        const token = jwt.sign(
-            {
-                userId: getUserInfo.userId,
-                firstName: getUserInfo.firstName,
-                lastName: getUserInfo.lastName
-            },
-            process.env.JWT_SECRET,
-            { expiresIn: '1h' }
-        );
-        return {
-            message: 'Login successful.',
-            token: token,
-        }
-    } catch (error) {
-        console.log(error);       
-    }
-
-
-}
-
-
-module.exports = {verifyIfIsUnique, register, login}
+module.exports = { register, login, isAdmin, lockUser }

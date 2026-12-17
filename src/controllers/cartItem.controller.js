@@ -1,5 +1,7 @@
 const db = require('../../config/database')
-const { CartItem } = require('../models')
+const { CartItem, Product } = require('../models')
+const authService = require('../services/auth.service')
+const { HttpError } = require('../middlewares/error.middleware')
 
 const withProduct = {
     relations: { Product: { Images: true } },
@@ -9,164 +11,111 @@ const withProduct = {
 const imageUrls = (product) => product.Images.map(({ imageUrl }) => ({ imageUrl }))
 
 // `ProductName` and `Price` are capitalised in the API response
-const productSummary = (product) => ({
-    productId: product.productId,
-    ProductName: product.productName,
-    Price: product.price,
-    Images: imageUrls(product)
+const cartItemSummary = ({ cartItemId, productId, quantity, userId, Product: product }) => ({
+    cartItemId,
+    productId,
+    quantity,
+    userId,
+    Product: {
+        productId,
+        ProductName: product.productName,
+        Price: product.price,
+        Images: imageUrls(product)
+    }
 })
 
-const addCartItem = async (req, res) => {
-
-    try {
-        const cart = req.body
-        const carts = db.getRepository(CartItem)
-        const { identifiers: [{ cartItemId }] } = await carts.insert(cart)
-
-        const fullCart = await carts.findOne({
-            where: { cartItemId }
-        })
-
-        res.status(201).json({
-            message: 'Cart item added successfully',
-            data: fullCart
-        })
-    } catch (error) {
-        console.log(error);
-
+const checkStock = (product, quantity) => {
+    if (quantity > product.stock) {
+        throw new HttpError(400, `Only ${product.stock} of ${product.productName} in stock.`);
     }
+}
 
+// Adding a product that is already in the cart increases its quantity
+const addCartItem = async (req, res) => {
+    const { userId } = req.user
+    const { productId, quantity } = req.body
+
+    const { cartItemId } = await db.transaction(async (manager) => {
+        await authService.lockUser(manager, userId)
+
+        const product = await manager.findOne(Product, { where: { productId } })
+        if (!product) {
+            throw new HttpError(404, 'Product not found.')
+        }
+
+        const item = await manager.findOne(CartItem, { where: { userId, productId } })
+            || { userId, productId, quantity: 0 }
+        item.quantity += quantity
+        checkStock(product, item.quantity)
+
+        return manager.save(CartItem, item)
+    })
+
+    res.status(201).json({
+        message: 'Cart item added successfully',
+        data: await db.getRepository(CartItem).findOne({ where: { cartItemId } })
+    })
 }
 
 const getCartItem = async (req, res) => {
-
-    try {
-        const cartItems = await db.getRepository(CartItem).find(withProduct)
-        res.status(200).json(cartItems.map(item => ({
-            cartItemId: item.cartItemId,
-            productId: item.productId,
-            quantity: item.quantity,
-            userId: item.userId,
-            Product: productSummary(item.Product)
-        })))
-    } catch (error) {
-        console.log(error)
-    }
-
+    const cartItems = await db.getRepository(CartItem).find(withProduct)
+    res.status(200).json(cartItems.map(cartItemSummary))
 }
 
 const getUserCartItems = async (req, res) => {
-    try {
-        const { userId } = req.body; // Extracted from middleware
+    const { userId } = req.user
+    const cartItems = await db.getRepository(CartItem).find({ where: { userId }, ...withProduct });
 
-        if (!userId) {
-            return res.status(400).json({ error: true, message: "User ID is required." });
-        }
-
-        // Get cart items belonging to this user, with their product and images
-        const cartItems = await db.getRepository(CartItem).find({ where: { userId }, ...withProduct });
-
-        const enrichedCartItems = cartItems.map(({ cartItemId, productId, quantity, Product: product }) => ({
-            cartItemId,
-            productId,
-            quantity,
-            productName: product.productName,
-            description: product.description,
-            price: product.price,
-            stock: product.stock,
-            Images: imageUrls(product)
-        }));
-
-        res.status(200).json(enrichedCartItems);
-    } catch (error) {
-        console.error("Error fetching user cart items:", error);
-        res.status(500).json({ error: true, message: "Internal Server Error" });
-    }
+    res.status(200).json(cartItems.map(({ cartItemId, productId, quantity, Product: product }) => ({
+        cartItemId,
+        productId,
+        quantity,
+        productName: product.productName,
+        description: product.description,
+        price: product.price,
+        stock: product.stock,
+        Images: imageUrls(product)
+    })));
 };
 
-const deleteCartItem = async (req, res) => {
-
-    const { id } = req.params
-
-    try {
-        const carts = db.getRepository(CartItem)
-        const cart = await carts.findOne({
-            where: { cartItemId: id }
-        })
-
-        if (!cart) {
-            return res.status(404).json({
-                message: 'Cart item not found'
-            })
-        }
-
-        await carts.delete({ cartItemId: cart.cartItemId })
-
-        return res.status(200).json({
-            message: 'Cart item deleted successfully',
-            data: cart
-        })
-    } catch (error) {
-        console.log(error);
-
+// Another user's cart item is reported as not found
+const findOwnCartItem = async (req, options) => {
+    const cartItem = await db.getRepository(CartItem).findOne({
+        where: { cartItemId: req.params.id, userId: req.user.userId },
+        ...options
+    })
+    if (!cartItem) {
+        throw new HttpError(404, 'Cart item not found')
     }
-
+    return cartItem
 }
 
-// Update Cart Item
+const deleteCartItem = async (req, res) => {
+    const cart = await findOwnCartItem(req)
+    await db.getRepository(CartItem).delete({ cartItemId: cart.cartItemId })
 
+    res.status(200).json({ message: 'Cart item deleted successfully', data: cart })
+}
 
 const updateCartItem = async (req, res) => {
-    try {
-        const  cartItemId  = req.params.id; // Cart item ID
-        const { quantity } = req.body;
-        const { userId } = req.user
+    const { quantity } = req.body
+    const { cartItemId, Product: product } = await findOwnCartItem(req, { relations: { Product: true } })
+    checkStock(product, quantity)
 
-        if (!quantity || !userId || !cartItemId) {
-            return res.status(400).json({ message: "All fields are required" });
-        }
+    // update(), not save(): save() would recreate an item that a checkout removed in the meantime
+    await db.getRepository(CartItem).update({ cartItemId }, { quantity })
 
-        // Find the cart item by ID
-        const carts = db.getRepository(CartItem);
-        const cartItem = await carts.findOne({ where: { cartItemId, userId } });
-
-        if (!cartItem) {
-            return res.status(404).json({ message: "Cart item not found" });
-        }
-
-        // Update the cart item quantity
-        cartItem.quantity = quantity;
-        await carts.save(cartItem);
-
-        return res.status(200).json({ message: "Cart updated successfully", cartItem });
-
-    } catch (error) {
-        console.error("Error updating cart:", error);
-        res.status(500).json({ message: "Internal server error" });
-    }
-
-
+    res.status(200).json({ message: 'Cart updated successfully', cartItem: await findOwnCartItem(req) });
 }
 
 const sortCartItem = async (req, res) => {
-
-    const { id } = req.params
-
-    try {
-        const cart = await db.getRepository(CartItem).find({ where: { userId: id }, ...withProduct })
-
-        return res.status(200).json(cart.map(item => ({
-            cartItemId: item.cartItemId,
-            productId: item.productId,
-            quantity: item.quantity,
-            Product: productSummary(item.Product)
-        })))
-
-    } catch (error) {
-        console.log(error);
-
+    const userId = Number(req.params.id)
+    if (userId !== req.user.userId && !await authService.isAdmin(req.user.userId)) {
+        throw new HttpError(403, 'You can only view your own cart.')
     }
 
+    const cartItems = await db.getRepository(CartItem).find({ where: { userId }, ...withProduct })
+    res.status(200).json(cartItems.map(cartItemSummary))
 }
 
 module.exports = { addCartItem, deleteCartItem, updateCartItem, getCartItem, sortCartItem, getUserCartItems }

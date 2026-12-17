@@ -1,17 +1,16 @@
+const { HttpError } = require('./error.middleware')
 
-const verifyReviewBody = async (req, res, next) => {
+const verifyReviewBody = (req, res, next) => {
+    const { rating, comment, productId } = req.body;
 
-    const { rating, comment, userId, productId } = req.body;
-
-    if (!rating || !comment || !userId || !productId) {
-        return res.status(400).json({
-            error: true,
-            message: 'All fields are required.'
-        });
+    if (!rating || !comment || !productId) {
+        throw new HttpError(400, 'All fields are required.')
+    }
+    if (![1, 2, 3, 4, 5].includes(Number(rating))) {
+        throw new HttpError(400, 'Rating must be a whole number from 1 to 5.')
     }
 
     next()
-
 }
 
-module.exports = {verifyReviewBody}
+module.exports = { verifyReviewBody }

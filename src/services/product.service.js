@@ -1,50 +1,48 @@
-
 const db = require('../../config/database')
-const { Product } = require('../models')
+const { Product, ProductImage } = require('../models')
+const { HttpError } = require('../middlewares/error.middleware')
 
-const verifyIfIsUnique = async (model, field, value) => {
+const withDetails = {
+    relations: { Categories: true, Images: true },
+    order: { productId: 'ASC', Images: { productImageId: 'ASC' } }
+};
 
-    return await db.getRepository(model).findOne({ where: { [field]: value } });
+const getProducts = () => db.getRepository(Product).find(withDetails);
 
+const getProduct = async (productId) => {
+    const product = await db.getRepository(Product).findOne({ where: { productId }, ...withDetails });
+    if (!product) {
+        throw new HttpError(404, 'Product not found.');
+    }
+    return product;
 }
 
-const addProduct = async (product, images, category) => {
-
-    console.log(category);
-
-    // Validate input
-    if (!images.length) {
-        throw new Error('At least one image is required.');
-    }
-
-    const products = db.getRepository(Product);
-
-    // Create the product with its images and link its categories
-    const categoryArray = Array.isArray(category) ? category : [category]; // Ensure it's an array
-    const { productId } = await products.save({
+const addProduct = async (product, images) => {
+    // Saved in one transaction, together with its images and category links
+    const { productId } = await db.getRepository(Product).save({
         ...product,
-        Images: images.map(imageUrl => ({ imageUrl })),
-        Categories: categoryArray.map(categoryId => ({ categoryId }))
+        Images: images.map(imageUrl => ({ imageUrl }))
     });
 
-    // Retrieve the full product with associations
-    const fullProduct = await products.findOne({
-        where: { productId },
-        relations: { Categories: true, Images: true },
-        order: { Images: { productImageId: 'ASC' } }
+    return getProduct(productId);
+};
+
+const updateProduct = async (productId, changes, images) => {
+    await db.transaction(async (manager) => {
+        const product = await manager.findOne(Product, { where: { productId } });
+        if (!product) {
+            throw new HttpError(404, 'Product not found.');
+        }
+
+        await manager.save(Product, Object.assign(product, changes));
+
+        if (images.length) {
+            await manager.delete(ProductImage, { productId });
+            await manager.insert(ProductImage, images.map(imageUrl => ({ imageUrl, productId })));
+        }
     });
 
-    return {
-        message: 'Product created successfully!',
-        product: fullProduct
-    };
-};
+    return getProduct(productId);
+}
 
-module.exports = {
-    addProduct,
-    // ... other service methods
-};
-
-
-
-module.exports = { verifyIfIsUnique, addProduct };
+module.exports = { getProducts, getProduct, addProduct, updateProduct };

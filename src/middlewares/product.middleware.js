@@ -1,60 +1,33 @@
-const productService = require('../services/product.service')
 const Category = require('../models/Category')
-const Product = require('../models/Product')
-const { In } = require('typeorm');
-const db = require('../../config/database');
+const { findAllByName } = require('../services/lookup.service')
+const { HttpError, asyncHandler } = require('./error.middleware')
 
-const verifyProductBody = async (req, res, next) => {
-
+// Images are required to create a product; on update, leaving them out keeps the current ones
+const verifyProductBody = ({ imagesRequired }) => asyncHandler(async (req, res, next) => {
     if (!req.is("multipart/form-data")) {
-        return res.status(400).json({ message: "Invalid content type, expected multipart/form-data" });
+        throw new HttpError(400, 'Invalid content type, expected multipart/form-data');
     }
 
-    const { productName, description, price, stock, category } = req.body;  
+    const { productName, description, price, stock, category } = req.body;
+    const images = req.files.map(file => file.filename);
 
-
-    // Map image file pathsb    
-    const images = req.files ? req.files.map(file => `${file.filename}`) : []; 
-     
-    // Check if all entries are provided  
-    if (!productName || !description || !price
-        || !stock || images.length === 0 || !category) {    
-        return res.status(400).json({
-            error: true,
-            message: 'All fields are required, including at least one image.',
-        });
+    if (!productName || !description || !price || !stock || !category || (imagesRequired && !images.length)) {
+        throw new HttpError(400, imagesRequired
+            ? 'All fields are required, including at least one image.'
+            : 'All fields are required.');
+    }
+    // Written so that NaN, which PostgreSQL would accept as a price, is rejected
+    if (!(Number(price) >= 0) || !(Number(stock) >= 0)) {
+        throw new HttpError(400, 'Price and stock must be numbers of at least 0.');
     }
 
-    // Check if product name already exists
-    const productname = await productService.verifyIfIsUnique(Product, 'productName', productName);
-    if (productname) {
-        return res.status(400).json({
-            error: true,
-            message: 'Product already exists.'
-        });
-    }
-      
-
-    // Check if category exists
-    const categories = await db.getRepository(Category).find({
-        where: {
-            categoryName: In([].concat(category))
-        },
-        select: { categoryId: true } // Only select the `categoryId` field
-    });
-
-    const categoryId = categories.map(category => category.categoryId);
-
-    if (!categories) {
-        return res.status(400).json({ error: 'category does not exist' });
-    }
-
-    // Add data to `req` for use in the controller
-    req.product = { productName, description, price, stock };
+    req.product = {
+        productName, description, price, stock,
+        Categories: await findAllByName(Category, 'categoryName', category)
+    };
     req.images = images;
-    req.category = categoryId;
-    
-    next();
-};
 
-module.exports = { verifyProductBody };  
+    next();
+});
+
+module.exports = { verifyProductBody };

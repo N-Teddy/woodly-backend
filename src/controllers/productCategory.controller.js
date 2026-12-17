@@ -1,96 +1,48 @@
 const db = require('../../config/database')
 const Category = require('../models/Category')
+const { HttpError } = require('../middlewares/error.middleware')
 
-
+const findCategory = async (categoryId) => {
+    const category = await db.getRepository(Category).findOne({ where: { categoryId } });
+    if (!category) {
+        throw new HttpError(404, 'Category not found.');
+    }
+    return category;
+}
 
 const addProductCategory = async (req, res) => {
-    try {
-        const { categoryName } = req.body; // Extract `categoryName` from the request body
-        const categoryImage = req.file ? req.file.filename : null; // Get the uploaded file's name
+    const { categoryName } = req.body;
 
-        // Check for missing required fields
-        if (!categoryName || !categoryImage) {
-            return res.status(400).json({ error: 'categoryName and categoryImage are required.' });
-        }
-
-        // Create the category in the database
-        const addCategory = await db.getRepository(Category).save({ categoryName, categoryImage });
-        res.status(201).json(addCategory);
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: error.message });
+    if (!categoryName || !req.file) {
+        throw new HttpError(400, 'categoryName and categoryImage are required.');
     }
 
+    const category = await db.getRepository(Category).save({ categoryName, categoryImage: req.file.filename });
+    res.status(201).json(category);
 }
 
 const getAllCategories = async (req, res) => {
-    try {
-        const categories = await db.getRepository(Category).find({ order: { categoryId: 'ASC' } });
-        res.status(200).json( categories );
-    } catch (error) {
-        console.error('Error fetching categories:', error);
-        res.status(500).json({ error: 'Database error.' });
-    }
+    res.status(200).json(await db.getRepository(Category).find({ order: { categoryId: 'ASC' } }));
 };
 
 const getCategoryById = async (req, res) => {
-    const { id } = req.params;
-
-    try {
-        const category = await db.getRepository(Category).findOne({ where: { categoryId: id } });
-        if (!category) {
-            return res.status(404).json({ error: 'Category not found.' });
-        }
-        res.status(200).json(category);
-    } catch (error) {
-        console.error('Error fetching category:', error);
-        res.status(500).json({ error: 'Database error.' });
-    }
+    res.status(200).json(await findCategory(req.params.id));
 };
 
 const updateCategory = async (req, res) => {
-    const { id } = req.params;
-    const { categoryName } = req.body;
-    const categoryImage = req.file ? `${req.file.filename}` : null;
+    const category = await findCategory(req.params.id);
 
-    try {
-        const category = await db.getRepository(Category).findOne({ where: { categoryId: id } });
-        if (!category) {
-            return res.status(404).json({ error: 'Category not found.' });
-        }
+    category.categoryName = req.body.categoryName || category.categoryName;
+    category.categoryImage = req.file?.filename || category.categoryImage;
+    await db.getRepository(Category).save(category);
 
-        console.log(req.body);
-        
-
-        category.categoryName = categoryName || category.categoryName;
-        category.categoryImage = categoryImage || category.categoryimage;
-        await db.getRepository(Category).save(category);
-
-        res.status(200).json({
-            message: 'Category updated successfully!',
-            data: category,
-        });
-    } catch (error) {
-        console.error('Error updating category:', error);
-        res.status(500).json({ error: 'Database error.' });
-    }
+    res.status(200).json({ message: 'Category updated successfully!', data: category });
 };
 
 const deleteCategory = async (req, res) => {
-    const { id } = req.params;
-
-    try {
-        const category = await db.getRepository(Category).findOne({ where: { categoryId: id } });
-        if (!category) {
-            return res.status(404).json({ error: 'Category not found.' });
-        }
-
-        await db.getRepository(Category).delete({ categoryId: category.categoryId });
-        res.status(200).json({ message: 'Category deleted successfully!' });
-    } catch (error) {
-        console.error('Error deleting category:', error);
-        res.status(500).json({ error: 'Database error.' });
-    }
+    const { categoryId } = await findCategory(req.params.id);
+    await db.getRepository(Category).delete({ categoryId });
+    res.status(200).json({ message: 'Category deleted successfully!' });
 };
 
-module.exports = {addProductCategory, getAllCategories, getCategoryById, updateCategory, deleteCategory}
+module.exports = { addProductCategory, getAllCategories, getCategoryById, updateCategory, deleteCategory }

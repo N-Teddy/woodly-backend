@@ -1,83 +1,70 @@
+const { In } = require('typeorm');
 const db = require('../../config/database');
-const { CartItem, Order, OrderItem } = require('../models');
+const { CartItem, Order, OrderItem, Product } = require('../models');
+const authService = require('../services/auth.service');
+const { HttpError } = require('../middlewares/error.middleware');
 
+// Turn the user's cart into an order. Everything happens in one transaction, so a
+// failure leaves the cart, the stock and the orders as they were.
 const getOrder = async (req, res) => {
-    const { userId } = req.body;
+    const { userId } = req.user;
 
-    try {
-        // Fetch cart items for the user
-        const cartItems = await db.getRepository(CartItem).find({ where: { userId }, relations: { Product: true } });
+    const orderId = await db.transaction(async (manager) => {
+        await authService.lockUser(manager, userId);
 
+        const cartItems = await manager.find(CartItem, { where: { userId } });
         if (cartItems.length === 0) {
-            return res.status(400).json({ message: 'Your cart is empty' });
+            throw new HttpError(400, 'Your cart is empty');
         }
 
-        // Calculate total order price
-        const total = cartItems.reduce((sum, item) => sum + (item.quantity * item.Product.price), 0);
-
-        // Create a new order
-        const newOrder = await db.getRepository(Order).save({
-            userId,
-            total,
-            orderDate: new Date()
+        // Locked in id order so that two checkouts cannot deadlock
+        const products = await manager.find(Product, {
+            where: { productId: In(cartItems.map(item => item.productId)) },
+            order: { productId: 'ASC' },
+            lock: { mode: 'for_no_key_update' }
         });
 
-        // Add cart items to OrderItems table
-        const orderItemsData = cartItems.map(item => ({
-            orderId: newOrder.orderId,
-            userId: userId,
-            productId: item.productId,
-            quantity: item.quantity,
-            price: item.Product.price
-        }));
+        const lines = cartItems.map(({ productId, quantity }) => {
+            const product = products.find(candidate => candidate.productId === productId);
+            if (!product || product.stock < quantity) {
+                throw new HttpError(400, product
+                    ? `Only ${product.stock} of ${product.productName} in stock.`
+                    : 'A product in your cart is no longer available.');
+            }
+            return { productId, quantity, price: product.price };
+        });
 
-        await db.getRepository(OrderItem).insert(orderItemsData);
+        const { orderId } = await manager.save(Order, {
+            userId,
+            total: lines.reduce((sum, line) => sum + line.quantity * line.price, 0).toFixed(2)
+        });
+        await manager.insert(OrderItem, lines.map(line => ({ ...line, orderId, userId })));
 
-        // Clear user's cart after order is placed
-        await db.getRepository(CartItem).delete({ userId });
+        for (const { productId, quantity } of lines) {
+            await manager.decrement(Product, { productId }, 'stock', quantity);
+        }
+        await manager.delete(CartItem, { userId });
 
-        res.status(201).json({ message: 'Order placed successfully', orderId: newOrder.orderId });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: 'Failed to process order' });
-    }
+        return orderId;
+    });
 
+    res.status(201).json({ message: 'Order placed successfully', orderId });
 }
 
 const fetchOrder = async (req, res) => {
-    try {
-        const order = await db.getRepository(Order).find({
-            relations: { OrderItems: true },
-            order: { orderId: 'ASC', OrderItems: { orderItemId: 'ASC' } }
-        });
-
-        res.status(200).json(order);
-    } catch (error) {
-        console.log(error);
-
-    }
+    res.status(200).json(await db.getRepository(Order).find({
+        relations: { OrderItems: true },
+        order: { orderId: 'ASC', OrderItems: { orderItemId: 'ASC' } }
+    }));
 }
 
 const deleteOrder = async (req, res) => {
-    const { id } = req.params;
-
-    try {
-        const orders = db.getRepository(Order);
-        const order = await orders.findOne({ where: { orderId: id } })
-
-        if (!order) {
-            return res.status(404).json({ message: 'Order not found' });
-        }
-
-        await orders.delete({ orderId: order.orderId });
-
-        res.status(200).json({ message: 'Order deleted successfully' });
-
-    } catch (error) {
-        console.log(error);
+    const { affected } = await db.getRepository(Order).delete({ orderId: req.params.id });
+    if (!affected) {
+        throw new HttpError(404, 'Order not found');
     }
+
+    res.status(200).json({ message: 'Order deleted successfully' });
 }
 
-module.exports = {
-    getOrder, fetchOrder, deleteOrder
-};
+module.exports = { getOrder, fetchOrder, deleteOrder };
