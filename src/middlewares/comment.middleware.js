@@ -1,3 +1,4 @@
+const db = require('../../config/database')
 const BlogPost = require('../models/BlogPost')
 
 const verifyCommentBody = async (req, res, next) => {
@@ -11,7 +12,9 @@ const verifyCommentBody = async (req, res, next) => {
     }
 
     // verify if post exist
-    const post = await BlogPost.findByPk(blogPostId);
+    // (PostgreSQL rejects a non-integer id instead of matching nothing)
+    const post = /^\d{1,9}$/.test(blogPostId)
+        && await db.getRepository(BlogPost).findOne({ where: { blogPostId } });
     if (!post) {
         return res.status(400).json({
             error: true,

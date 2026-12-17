@@ -1,3 +1,5 @@
+const { In } = require('typeorm')
+const db = require('../../config/database')
 const BlogCategory = require('../models/BlogCategory')
 const BlogPost = require('../models/BlogPost')
 const User = require('../models/User')
@@ -15,6 +17,14 @@ const verifyPostBody = async (req, res, next) => {
         })
     }
 
+    // PostgreSQL rejects a non-integer id instead of matching nothing
+    if (!/^\d{1,9}$/.test(userId)) {
+        return res.status(400).json({
+            error: true,
+            message: 'Invalid user id.'
+        })
+    }
+
     // check if title already exist
     const existingTitle = await blogService.verifyIfIsUnique(BlogPost, 'title', title)
     if (existingTitle) {
@@ -26,9 +36,9 @@ const verifyPostBody = async (req, res, next) => {
 
     // check if category exists
     if (category && category.length > 0) {
-        const validCategory = await BlogCategory.findAll({
+        const validCategory = await db.getRepository(BlogCategory).find({
             where: {
-                categoryName: category
+                categoryName: In([].concat(category))
             }
         })
 
@@ -43,11 +53,11 @@ const verifyPostBody = async (req, res, next) => {
 
     // check if tag exists
     if (tag && tag.length > 0) {
-        const validTag = await BlogTag.findAll({
+        const validTag = await db.getRepository(BlogTag).find({
             where: {
-                tagName: tag
+                tagName: In([].concat(tag))
             },
-            attributes: ['blogTagId']
+            select: { blogTagId: true }
         })
 
         if (validTag.length!== tag.length) {
@@ -59,9 +69,9 @@ const verifyPostBody = async (req, res, next) => {
     }
 
     // check if user is admin
-    const user = await User.findOne({
-        where: { UserId: userId },
-        attributes: ['userType'] // Only fetch the role field for efficiency
+    const user = await db.getRepository(User).findOne({
+        where: { userId },
+        select: { userType: true } // Only fetch the role field for efficiency
     });
 
     // Check if the user exists and has an admin role
@@ -71,18 +81,18 @@ const verifyPostBody = async (req, res, next) => {
         return { isAdmin: true };
     }
     
-    const categories = await BlogCategory.findAll({
+    const categories = await db.getRepository(BlogCategory).find({
         where: {
-            categoryName: category
+            categoryName: In([].concat(category))
         },
-        attributes: ['blogCategoryId']
+        select: { blogCategoryId: true }
     })
 
-    const tags = await BlogTag.findAll({
+    const tags = await db.getRepository(BlogTag).find({
         where: {
-            tagName: tag
+            tagName: In([].concat(tag))
         },
-        attributes: ['blogTagId']
+        select: { blogTagId: true }
     })
 
     const categoryId = categories.map(category => category.blogCategoryId);

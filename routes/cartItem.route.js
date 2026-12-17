@@ -7,9 +7,9 @@ const { verifyCartItemBody, authenticateToken, verifyUserCart } = require('../sr
 router.post('/create', verifyCartItemBody, cartItemController.addCartItem)
 router.get('/getAll', cartItemController.getCartItem)
 router.get('/getUserCart', verifyUserCart, cartItemController.getUserCartItems) 
-router.delete('/delete/:id', cartItemController.deleteCartItem)
-router.get('/getOne/:id', cartItemController.sortCartItem)
-router.put('/update/:id', authenticateToken, cartItemController.updateCartItem)
+router.delete('/delete/:id(\\d{1,9})', cartItemController.deleteCartItem)
+router.get('/getOne/:id(\\d{1,9})', cartItemController.sortCartItem)
+router.put('/update/:id(\\d{1,9})', authenticateToken, cartItemController.updateCartItem)
 
 
 module.exports = router; 

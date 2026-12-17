@@ -1,5 +1,6 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const db = require('../../config/database');
 const User = require('../models/User');
 
 
@@ -22,7 +23,7 @@ const hashCompare = async (value, hash) => {
 
 const verifyIfIsUnique = async (field, value) => {
 
-    return await User.findOne({ where: { [field]: value } });
+    return await db.getRepository(User).findOne({ where: { [field]: value } });
 
 }
 
@@ -32,8 +33,7 @@ const register = async (data) => {
     data.password = password;
     data.userType = 'admin';
 
-    const user = new User(data);
-    await user.save();
+    await db.getRepository(User).insert(data);
     return {
         error: false,
         message: 'Admiin registered successfully.'

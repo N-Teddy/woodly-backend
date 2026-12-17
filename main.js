@@ -1,14 +1,14 @@
 require('dotenv').config()
 const express = require('express');
 const bodyParser = require('body-parser');
-const db = require('./src/models')
+const db = require('./config/database')
 const cors = require('cors')
 const path = require('path');
 
 // connect to database
 async function connect() {
     try {
-        await db.sequelize.authenticate();
+        await db.initialize();
         console.log("Database connection established successfully.");
 
         const app = express();

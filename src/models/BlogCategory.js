@@ -1,24 +1,12 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// Define a model for the blogCategory table
-const BlogCategory = sequelize.define('BlogCategory', {
-    blogCategoryId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true
-    },
-    categoryName: {
-        type: DataTypes.STRING,
-        allowNull: false
+module.exports = new EntitySchema({
+    name: 'BlogCategory',
+    tableName: 'blogCategory',
+    columns: {
+        blogCategoryId: { type: 'integer', primary: true, generated: 'increment' },
+        categoryName: { type: 'citext' },
+        ...timestamps
     }
-},
-    {
-        tableName: 'blogCategory',
-        timestamps: true
-    }
-);
-
-
-
-module.exports = BlogCategory;
+});

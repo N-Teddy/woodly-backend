@@ -1,32 +1,23 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// importing table references
-const Product = require('./Product');
-
-const ProductImage = sequelize.define('ProductImage', {
-    productImageId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true
+module.exports = new EntitySchema({
+    name: 'ProductImage',
+    tableName: 'productImage',
+    columns: {
+        productImageId: { type: 'integer', primary: true, generated: 'increment' },
+        imageUrl: { type: 'varchar', length: 255 },
+        productId: { type: 'integer' },
+        ...timestamps
     },
-    imageUrl: {
-        type: DataTypes.STRING,
-        allowNull: false
-    },
-    productId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Product,
-            key: 'productId'
-        },
-        onDelete: 'CASCADE'
+    relations: {
+        Product: {
+            type: 'many-to-one',
+            target: 'Product',
+            joinColumn: { name: 'productId' },
+            inverseSide: 'Images',
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
+        }
     }
-},
-    {
-        tableName: 'productImage',
-        timestamp: true
-    }
-);
-
-module.exports = ProductImage;
+});

@@ -1,13 +1,15 @@
+const db = require('../../config/database')
 const Review = require('../models/Review')
 
 const addReview = async (req, res) => {
 
     try {
         const review = req.body
-        const add = await new Review(review).save()
+        const reviews = db.getRepository(Review)
+        const { identifiers: [{ reviewId }] } = await reviews.insert(review)
 
-        const fullReview = await Review.findOne({
-            where: { reviewId: add.reviewId}
+        const fullReview = await reviews.findOne({
+            where: { reviewId }
         })
 
         res.status(201).json({
@@ -23,7 +25,7 @@ const addReview = async (req, res) => {
 const getReviews = async (req, res) => {
 
     try {
-        const reviews = await Review.findAll()
+        const reviews = await db.getRepository(Review).find({ order: { reviewId: 'ASC' } })
         res.status(200).json(reviews)
     } catch (error) {
         console.log(error)
@@ -36,8 +38,9 @@ const sortReviews = async (req, res) => {
     const {id} = req.params
 
     try {
-        const reviews = await Review.findAll({
-            where: {productId: id}
+        const reviews = await db.getRepository(Review).find({
+            where: { productId: id },
+            order: { reviewId: 'ASC' }
         })
          return res.status(200).json(reviews)
     } catch (error) {
@@ -50,7 +53,8 @@ const deleteReview = async (req, res) => {
     const { id } = req.params
     
     try {
-        const review = await Review.findOne({
+        const reviews = db.getRepository(Review)
+        const review = await reviews.findOne({
             where: { reviewId: id }
         })
 
@@ -60,7 +64,7 @@ const deleteReview = async (req, res) => {
             })
         }
 
-        await review.destroy()
+        await reviews.delete({ reviewId: review.reviewId })
         res.status(200).json({
             message: 'Review deleted successfully'
         })

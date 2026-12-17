@@ -1,48 +1,17 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-const User = sequelize.define('User', {
-    userId: {
-        type: DataTypes.INTEGER,
-        autoIncrement: true,
-        primaryKey: true,
-        unique: true
-    },
-    firstName: {
-        type: DataTypes.STRING,
-        allowNull: false
-    },
-    lastName: {
-        type: DataTypes.STRING,
-        allowNull: false
-    },
-    email: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        unique: true
-    },
-    phone: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        unique: true
-    },
-    password: {
-        type: DataTypes.STRING,
-        allowNull: false
-    },
-    userType: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        validate: {
-            isIn: [['user', 'admin']]
-        },
-        defaultValue: 'user'
+module.exports = new EntitySchema({
+    name: 'User',
+    tableName: 'user',
+    columns: {
+        userId: { type: 'integer', primary: true, generated: 'increment' },
+        firstName: { type: 'varchar', length: 255 },
+        lastName: { type: 'varchar', length: 255 },
+        email: { type: 'citext', unique: true },
+        phone: { type: 'varchar', length: 255, unique: true },
+        password: { type: 'varchar', length: 255 },
+        userType: { type: 'varchar', length: 45, default: 'user' },
+        ...timestamps
     }
-},
-    {
-        tableName: 'user',
-        timestamps: true
-    }
-);
-
-module.exports = User;
+});

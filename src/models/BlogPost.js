@@ -1,38 +1,41 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-
-// import table references
-const User = require('../models/User');
-
-// Define blogpost model
-const BlogPost = sequelize.define('BlogPost', {
-    blogPostId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true
+module.exports = new EntitySchema({
+    name: 'BlogPost',
+    tableName: 'blogPost',
+    columns: {
+        blogPostId: { type: 'integer', primary: true, generated: 'increment' },
+        title: { type: 'citext' },
+        content: { type: 'text' },
+        userId: { type: 'integer' },
+        ...timestamps
     },
-    title: {
-        type: DataTypes.STRING,
-        allowNull: false
-    },
-    content: {
-        type: DataTypes.TEXT,
-        allowNull: false
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: User,
-            key: 'userId'
+    relations: {
+        User: {
+            type: 'many-to-one',
+            target: 'User',
+            joinColumn: { name: 'userId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         },
-        allowNull: false
+        Tags: {
+            type: 'many-to-many',
+            target: 'BlogTag',
+            joinTable: {
+                name: 'postTag',
+                joinColumn: { name: 'blogPostId' },
+                inverseJoinColumn: { name: 'blogTagId' }
+            }
+        },
+        Categories: {
+            type: 'many-to-many',
+            target: 'BlogCategory',
+            joinTable: {
+                name: 'blogXCategory',
+                joinColumn: { name: 'blogPostId' },
+                inverseJoinColumn: { name: 'blogCategoryId' }
+            }
+        }
     }
-},
-    {
-        tableName: 'blogPost',
-        timestamps: true
-    }
-);
-
-module.exports = BlogPost;
+});

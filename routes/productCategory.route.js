@@ -35,8 +35,8 @@ const upload = multer({
 
 router.post('/addCategories', upload.single('categoryImage'), verifyProductCategoryBody, productCategory.addProductCategory);
 router.get('/getAll', productCategory.getAllCategories)
-router.get('/getOne/:id', productCategory.getCategoryById)
-router.put('/update/:id', upload.single('categoryImage'), productCategory.updateCategory)
-router.delete('/delete/:id', productCategory.deleteCategory)
+router.get('/getOne/:id(\\d{1,9})', productCategory.getCategoryById)
+router.put('/update/:id(\\d{1,9})', upload.single('categoryImage'), productCategory.updateCategory)
+router.delete('/delete/:id(\\d{1,9})', productCategory.deleteCategory)
 
 module.exports = router;

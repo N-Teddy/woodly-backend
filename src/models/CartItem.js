@@ -1,45 +1,30 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// importing table references
-const User = require('./User');
-const Product = require('./Product');
-
-const CartItem = sequelize.define('CartItem', {
-    cartItemId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true,
+module.exports = new EntitySchema({
+    name: 'CartItem',
+    tableName: 'cartItem',
+    columns: {
+        cartItemId: { type: 'integer', primary: true, generated: 'increment' },
+        quantity: { type: 'integer', default: 1 },
+        userId: { type: 'integer' },
+        productId: { type: 'integer' },
+        ...timestamps
     },
-    quantity: {
-        type: DataTypes.INTEGER,
-        validate: {
-            min: 1,
-            max: 100,
+    relations: {
+        User: {
+            type: 'many-to-one',
+            target: 'User',
+            joinColumn: { name: 'userId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         },
-        defaultValue: 1
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: User,
-            key: 'userId',
-        },
-        allowNull: false,
-    },
-    productId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Product,
-            key: 'productId',
-        },
-        allowNull: false,
+        Product: {
+            type: 'many-to-one',
+            target: 'Product',
+            joinColumn: { name: 'productId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
+        }
     }
-},
-    {
-        tableName: 'cartItem',
-        timestamps: true
-    }
-);
-
-module.exports = CartItem;
+});

@@ -1,56 +1,36 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// import table references 
-const Order = require('../models/Order');
-const Product = require('../models/Product');
-
-// define orderitems model
-const OrderItems = sequelize.define('OrderItems', {
-    orderItemId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true,
+module.exports = new EntitySchema({
+    name: 'OrderItem',
+    tableName: 'orderItem',
+    columns: {
+        orderItemId: { type: 'integer', primary: true, generated: 'increment' },
+        quantity: { type: 'integer', default: 1 },
+        price: { type: 'decimal', precision: 10, scale: 2 },
+        orderId: { type: 'integer' },
+        userId: { type: 'integer' },
+        productId: { type: 'integer' },
+        ...timestamps
     },
-    quantity: {
-        type: DataTypes.INTEGER,
-        defaultValue: 1,
-    },
-    price: {
-        type: DataTypes.DECIMAL(10, 2),
-        validate: {
-            min: 0,
+    relations: {
+        order: {
+            type: 'many-to-one',
+            target: 'Order',
+            joinColumn: [
+                { name: 'orderId', referencedColumnName: 'orderId' },
+                { name: 'userId', referencedColumnName: 'userId' }
+            ],
+            inverseSide: 'OrderItems',
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         },
-    },
-    orderId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Order,
-            key: 'orderId',
-        },
-        allowNull: false,
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Order,
-            key: 'userId',
-        },
-        allowNull: false,
-    },
-    productId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Product,
-            key: 'productId',
-        },
-        allowNull: false,
+        Product: {
+            type: 'many-to-one',
+            target: 'Product',
+            joinColumn: { name: 'productId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
+        }
     }
-},
-    {
-        tableName: 'orderItem',
-        timestamps: true
-    }
-);
-
-module.exports = OrderItems;
+});

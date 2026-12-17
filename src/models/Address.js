@@ -1,43 +1,24 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// importing table references
-const User = require('../models/User');
-
-const Address = sequelize.define('Address', {
-    addressId: {
-        type: DataTypes.INTEGER,
-        autoIncrement: true,
-        primaryKey: true,
-        unique: true
+module.exports = new EntitySchema({
+    name: 'Address',
+    tableName: 'address',
+    columns: {
+        addressId: { type: 'integer', primary: true, generated: 'increment' },
+        country: { type: 'varchar', length: 255 },
+        city: { type: 'varchar', length: 255 },
+        street: { type: 'varchar', length: 255 },
+        userId: { type: 'integer' },
+        ...timestamps
     },
-    country: {
-        type: DataTypes.STRING,
-        allowNull: false,
-    },
-    city: {
-        type: DataTypes.STRING,
-        allowNull: false,
-    },
-    street: {
-        type: DataTypes.STRING,
-        allowNull: false,
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        references: {
-            model: User,
-            key: 'UserId',
-            onDelete: 'CASCADE'
+    relations: {
+        User: {
+            type: 'many-to-one',
+            target: 'User',
+            joinColumn: { name: 'userId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         }
     }
-},
-    {
-        tableName: 'address',
-        timestamps: true
-    }
-);
-
-
-module.exports = Address;
+});

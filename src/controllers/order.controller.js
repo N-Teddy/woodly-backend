@@ -1,12 +1,12 @@
-const { Product, CartItem, Order, OrderItem } = require('../models');
-const { deleteOneProduct } = require('./product.controller');
+const db = require('../../config/database');
+const { CartItem, Order, OrderItem } = require('../models');
 
 const getOrder = async (req, res) => {
     const { userId } = req.body;
 
     try {
         // Fetch cart items for the user
-        const cartItems = await CartItem.findAll({ where: { userId }, include: Product });
+        const cartItems = await db.getRepository(CartItem).find({ where: { userId }, relations: { Product: true } });
 
         if (cartItems.length === 0) {
             return res.status(400).json({ message: 'Your cart is empty' });
@@ -16,7 +16,7 @@ const getOrder = async (req, res) => {
         const total = cartItems.reduce((sum, item) => sum + (item.quantity * item.Product.price), 0);
 
         // Create a new order
-        const newOrder = await Order.create({
+        const newOrder = await db.getRepository(Order).save({
             userId,
             total,
             orderDate: new Date()
@@ -31,10 +31,10 @@ const getOrder = async (req, res) => {
             price: item.Product.price
         }));
 
-        await OrderItem.bulkCreate(orderItemsData);
+        await db.getRepository(OrderItem).insert(orderItemsData);
 
         // Clear user's cart after order is placed
-        await CartItem.destroy({ where: { userId } });
+        await db.getRepository(CartItem).delete({ userId });
 
         res.status(201).json({ message: 'Order placed successfully', orderId: newOrder.orderId });
     } catch (error) {
@@ -46,15 +46,9 @@ const getOrder = async (req, res) => {
 
 const fetchOrder = async (req, res) => {
     try {
-        const order = await Order.findAll({
-            include: [
-                {
-                    model: OrderItem,
-                    as: 'OrderItems',
-                }
-            ],
-            distinct: true,
-            logging: console.log
+        const order = await db.getRepository(Order).find({
+            relations: { OrderItems: true },
+            order: { orderId: 'ASC', OrderItems: { orderItemId: 'ASC' } }
         });
 
         res.status(200).json(order);
@@ -68,22 +62,14 @@ const deleteOrder = async (req, res) => {
     const { id } = req.params;
 
     try {
-        const order = await Order.findOne({
-            where: { orderId: id },
-            include: [
-                {
-                    model: OrderItem,
-                    as: 'OrderItems',
-                }
-            ],
-            logging: console.log
-        })
+        const orders = db.getRepository(Order);
+        const order = await orders.findOne({ where: { orderId: id } })
 
         if (!order) {
             return res.status(404).json({ message: 'Order not found' });
         }
 
-        await order.destroy();
+        await orders.delete({ orderId: order.orderId });
 
         res.status(200).json({ message: 'Order deleted successfully' });
 

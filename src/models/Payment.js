@@ -1,58 +1,29 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// import table references
-const Order = require('../models/Order');
-
-// define the payment model
-const Payment = sequelize.define('Payment', {
-    paymentId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true
+module.exports = new EntitySchema({
+    name: 'Payment',
+    tableName: 'payment',
+    columns: {
+        paymentId: { type: 'integer', primary: true, generated: 'increment' },
+        paymentDate: { type: 'date' },
+        amount: { type: 'decimal', precision: 10, scale: 2 },
+        paymentMethod: { type: 'varchar', length: 50 },
+        status: { type: 'varchar', length: 45, default: 'pending' },
+        orderId: { type: 'integer' },
+        userId: { type: 'integer' },
+        ...timestamps
     },
-    paymentDate: {
-        type: DataTypes.DATEONLY,
-        allowNull: false
-    },
-    amount: {
-        type: DataTypes.DECIMAL(10, 2),
-        references: {
-            model: Order,
-            key: 'total'
-        },
-        allowNull: false
-    },
-    paymentMethod: {
-        type: DataTypes.STRING(50),
-        validate: {
-            isIn: [['Mobile Money', 'Orange Money']]
-        },
-        allowNull: false
-    },
-    status: {
-        type: DataTypes.ENUM('pending', 'paid'),
-        defaultValue: 'pending'
-    },
-    orderId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Order,
-            key: 'orderId'
-        }
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        references: {
-            model: Order,
-            key: 'userId'
+    relations: {
+        order: {
+            type: 'many-to-one',
+            target: 'Order',
+            joinColumn: [
+                { name: 'orderId', referencedColumnName: 'orderId' },
+                { name: 'userId', referencedColumnName: 'userId' }
+            ],
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         }
     }
-},
-    {
-        tableName: 'payment',
-        timestamps: true
-    }
-);
-
-module.exports = Payment;
+});

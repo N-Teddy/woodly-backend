@@ -1,9 +1,13 @@
-const { Sequelize } = require('sequelize');
+const { DataSource } = require('typeorm');
+const entities = require('../src/models');
 
-// MySQL database connection
-const sequelize = new Sequelize(process.env.DATABASE_NAME, process.env.MYSQL_USERNAME, process.env.MYSQL_PASSWORD, {
+// PostgreSQL database connection. The schema lives in woodly.sql, so synchronize stays off.
+module.exports = new DataSource({
+    type: 'postgres',
     host: 'localhost',
-    dialect: 'mysql'
+    database: process.env.DATABASE_NAME,
+    username: process.env.POSTGRES_USERNAME,
+    password: process.env.POSTGRES_PASSWORD,
+    entities: Object.values(entities),
+    synchronize: false
 });
-
-module.exports = sequelize;

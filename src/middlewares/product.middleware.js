@@ -1,7 +1,8 @@
 const productService = require('../services/product.service')
 const Category = require('../models/Category')
 const Product = require('../models/Product')
-const { Op } = require('sequelize'); 
+const { In } = require('typeorm');
+const db = require('../../config/database');
 
 const verifyProductBody = async (req, res, next) => {
 
@@ -35,11 +36,11 @@ const verifyProductBody = async (req, res, next) => {
       
 
     // Check if category exists
-    const categories = await Category.findAll({
+    const categories = await db.getRepository(Category).find({
         where: {
-            categoryName: category
+            categoryName: In([].concat(category))
         },
-        attributes: ['categoryId'] // Only select the `categoryId` field
+        select: { categoryId: true } // Only select the `categoryId` field
     });
 
     const categoryId = categories.map(category => category.categoryId);

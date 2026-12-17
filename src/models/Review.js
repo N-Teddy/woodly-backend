@@ -1,50 +1,31 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('../../config/database');
+const { EntitySchema } = require('typeorm');
+const timestamps = require('./timestamps');
 
-// importing table references
-const User = require('../models/User');
-const Product = require('../models/Product');
-
-const Review = sequelize.define('Review', {
-    reviewId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        autoIncrement: true
+module.exports = new EntitySchema({
+    name: 'Review',
+    tableName: 'review',
+    columns: {
+        reviewId: { type: 'integer', primary: true, generated: 'increment' },
+        rating: { type: 'integer' },
+        comment: { type: 'text' },
+        userId: { type: 'integer' },
+        productId: { type: 'integer' },
+        ...timestamps
     },
-    rating: {
-        type: DataTypes.INTEGER,
-        validate: {
-            min: 1,
-            max: 5
+    relations: {
+        User: {
+            type: 'many-to-one',
+            target: 'User',
+            joinColumn: { name: 'userId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
+        },
+        Product: {
+            type: 'many-to-one',
+            target: 'Product',
+            joinColumn: { name: 'productId' },
+            onDelete: 'CASCADE',
+            onUpdate: 'CASCADE'
         }
-    },
-    comment: {
-        type: DataTypes.TEXT,
-        allowNull: false
-    },
-    userId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        references: {
-            model: User,
-            key: 'userId'
-        },
-        allowNull: false
-    },
-    productId: {
-        type: DataTypes.INTEGER,
-        primaryKey: true,
-        references: {
-            model: Product,
-            key: 'productId'
-        },
-        allowNull: false
     }
-},
-    {
-        tableName: 'review',
-        timestamps: true
-    }
-);
-
-module.exports = Review;
+});

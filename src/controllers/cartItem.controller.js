@@ -1,14 +1,30 @@
-const { CartItem, Product, ProductImage } = require('../models')
-const { Op } = require('sequelize');
+const db = require('../../config/database')
+const { CartItem } = require('../models')
+
+const withProduct = {
+    relations: { Product: { Images: true } },
+    order: { cartItemId: 'ASC', Product: { Images: { productImageId: 'ASC' } } }
+}
+
+const imageUrls = (product) => product.Images.map(({ imageUrl }) => ({ imageUrl }))
+
+// `ProductName` and `Price` are capitalised in the API response
+const productSummary = (product) => ({
+    productId: product.productId,
+    ProductName: product.productName,
+    Price: product.price,
+    Images: imageUrls(product)
+})
 
 const addCartItem = async (req, res) => {
 
     try {
         const cart = req.body
-        const add = await new CartItem(cart).save()
+        const carts = db.getRepository(CartItem)
+        const { identifiers: [{ cartItemId }] } = await carts.insert(cart)
 
-        const fullCart = await CartItem.findOne({
-            where: { cartItemId: add.cartItemId }
+        const fullCart = await carts.findOne({
+            where: { cartItemId }
         })
 
         res.status(201).json({
@@ -25,25 +41,14 @@ const addCartItem = async (req, res) => {
 const getCartItem = async (req, res) => {
 
     try {
-        const cartItems = await CartItem.findAll({
-            include: [
-                {
-                    model: Product,
-                    as: 'Product',
-                    attributes: ['productId', 'ProductName', 'Price'],
-                    include: [
-                        {
-                            model: ProductImage,
-                            as: 'Images',
-                            attributes: ['imageUrl'],
-                            required: false
-                        }
-                    ]
-                }
-            ],
-            attributes: ['cartItemId', 'productId', 'quantity', 'userId']
-        })
-        res.status(200).json(cartItems)
+        const cartItems = await db.getRepository(CartItem).find(withProduct)
+        res.status(200).json(cartItems.map(item => ({
+            cartItemId: item.cartItemId,
+            productId: item.productId,
+            quantity: item.quantity,
+            userId: item.userId,
+            Product: productSummary(item.Product)
+        })))
     } catch (error) {
         console.log(error)
     }
@@ -58,46 +63,19 @@ const getUserCartItems = async (req, res) => {
             return res.status(400).json({ error: true, message: "User ID is required." });
         }
 
-        // Get cart items belonging to this user
-        const cartItems = await CartItem.findAll({
-            where: { userId },
-            attributes: [ 'cartItemId', 'productId', 'quantity', 'userId']
-        });
+        // Get cart items belonging to this user, with their product and images
+        const cartItems = await db.getRepository(CartItem).find({ where: { userId }, ...withProduct });
 
-        if (!cartItems.length) {
-            return res.status(200).json([]); // Return empty array if cart is empty
-        }
-
-        // Extract productIds from cart items
-        const productIds = cartItems.map(item => item.productId);
-
-        // Fetch products that match these IDs, including images from ProductImage
-        const products = await Product.findAll({
-            where: { productId: { [Op.in]: productIds } },
-            include: [
-                {
-                    model: ProductImage,
-                    as: 'Images',
-                    attributes: ['imageUrl'], // Only get imageUrl
-                    required: false // If no image exists, still return the product
-                }
-            ]
-        });
-
-        // Map products to their cart quantity and image
-        const enrichedCartItems = cartItems.map(cartItem => {
-            const product = products.find(prod => prod.productId === cartItem.productId);
-            return {
-                cartItemId: cartItem.cartItemId,
-                productId: cartItem.productId,
-                quantity: cartItem.quantity,
-                productName: product.productName,
-                description: product.description,
-                price: product.price,
-                stock: product.stock,
-                Images: product.Images
-            };
-        });
+        const enrichedCartItems = cartItems.map(({ cartItemId, productId, quantity, Product: product }) => ({
+            cartItemId,
+            productId,
+            quantity,
+            productName: product.productName,
+            description: product.description,
+            price: product.price,
+            stock: product.stock,
+            Images: imageUrls(product)
+        }));
 
         res.status(200).json(enrichedCartItems);
     } catch (error) {
@@ -111,7 +89,8 @@ const deleteCartItem = async (req, res) => {
     const { id } = req.params
 
     try {
-        const cart = await CartItem.findOne({
+        const carts = db.getRepository(CartItem)
+        const cart = await carts.findOne({
             where: { cartItemId: id }
         })
 
@@ -121,7 +100,7 @@ const deleteCartItem = async (req, res) => {
             })
         }
 
-        await cart.destroy()
+        await carts.delete({ cartItemId: cart.cartItemId })
 
         return res.status(200).json({
             message: 'Cart item deleted successfully',
@@ -148,7 +127,8 @@ const updateCartItem = async (req, res) => {
         }
 
         // Find the cart item by ID
-        const cartItem = await CartItem.findOne({ where: { cartItemId, userId } });
+        const carts = db.getRepository(CartItem);
+        const cartItem = await carts.findOne({ where: { cartItemId, userId } });
 
         if (!cartItem) {
             return res.status(404).json({ message: "Cart item not found" });
@@ -156,7 +136,7 @@ const updateCartItem = async (req, res) => {
 
         // Update the cart item quantity
         cartItem.quantity = quantity;
-        await cartItem.save();
+        await carts.save(cartItem);
 
         return res.status(200).json({ message: "Cart updated successfully", cartItem });
 
@@ -173,27 +153,14 @@ const sortCartItem = async (req, res) => {
     const { id } = req.params
 
     try {
-        const cart = await CartItem.findAll({
-            where: { userId: id },
-            include: [
-                {
-                    model: Product,
-                    as: 'Product',
-                    attributes: ['productId', 'ProductName', 'Price'],
-                    include: [
-                        {
-                            model: ProductImage,
-                            as: 'Images',
-                            attributes: ['imageUrl'],
-                            required: false
-                        }
-                    ]
-                }
-            ],
-            attributes: ['cartItemId', 'productId', 'quantity']
-        })
+        const cart = await db.getRepository(CartItem).find({ where: { userId: id }, ...withProduct })
 
-        return res.status(200).json(cart)
+        return res.status(200).json(cart.map(item => ({
+            cartItemId: item.cartItemId,
+            productId: item.productId,
+            quantity: item.quantity,
+            Product: productSummary(item.Product)
+        })))
 
     } catch (error) {
         console.log(error);

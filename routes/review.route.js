@@ -6,8 +6,8 @@ const { verifyReviewBody } = require('../src/middlewares/review.middleware')
 
 router.post('/create', verifyReviewBody, reviewController.addReview)
 router.get('/getAll', reviewController.getReviews)
-router.get('/getSome/:id', reviewController.sortReviews)
-router.delete('/delete/:id', reviewController.deleteReview)
+router.get('/getSome/:id(\\d{1,9})', reviewController.sortReviews)
+router.delete('/delete/:id(\\d{1,9})', reviewController.deleteReview)
 
 module.exports = router;
 

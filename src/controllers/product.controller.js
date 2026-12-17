@@ -1,5 +1,6 @@
 const productService = require('../services/product.service')
-const { Product, ProductImage, Category } = require('../models');
+const db = require('../../config/database');
+const { Product, ProductImage } = require('../models');
 const { hashSync } = require('bcrypt');
 
 const addProduct = async (req, res) => {
@@ -32,24 +33,10 @@ if (addProduct === 1) {
 
 const getProduct = async (req, res) => {
     try {
-        const products = await Product.findAll({
-            include: [
-                {
-                    model: Category,
-                    as: 'Categories',
-                    through: { attributes: [] }
-                },
-                {
-                    model: ProductImage,
-                    as: 'Images',  // This alias should match the alias defined in the relationship
-                    
-                }
-            ],
-            distinct: true,
-            logging: console.log
+        const products = await db.getRepository(Product).find({
+            relations: { Categories: true, Images: true },
+            order: { productId: 'ASC', Images: { productImageId: 'ASC' } }
         });
-
-        // const products = await ProductCategory.findAll();
 
         res.status(200).json(products);
     } catch (error) {
@@ -62,19 +49,10 @@ const getOneProduct = async (req, res) => {
     const { id } = req.params;
 
     try {
-        const product = await Product.findOne({
+        const product = await db.getRepository(Product).findOne({
             where: { productId: id },
-            include: [
-                {
-                    model: Category,
-                    as: 'Categories',
-                },
-                {
-                    model: ProductImage,
-                    as: 'Images', // This alias should match the alias defined in the relationship
-                }
-            ],
-            logging: console.log
+            relations: { Categories: true, Images: true },
+            order: { Images: { productImageId: 'ASC' } }
         });
 
         if (!product) {
@@ -91,26 +69,14 @@ const deleteOneProduct = async (req, res) => {
     const { id } = req.params;
 
     try {
-        const product = await Product.findOne({
-            where: { productId: id },
-            include: [
-                {
-                    model: Category,
-                    as: 'Categories',
-                },
-                {
-                    model: ProductImage,
-                    as: 'Images', // This alias should match the alias defined in the relationship
-                }
-            ],
-            logging: console.log
-        });
+        const products = db.getRepository(Product);
+        const product = await products.findOne({ where: { productId: id } });
 
         if (!product) {
             return res.status(404).json({ error: "Product not found." });
         }
 
-        await product.destroy();
+        await products.delete({ productId: product.productId });
 
         res.status(200).json({
             error: false,
@@ -138,41 +104,34 @@ const updateProduct = async (req, res) => {
 
     try {
         // 1. Find the existing product
-        const product = await Product.findByPk(productId);
+        const products = db.getRepository(Product);
+        const product = await products.findOne({ where: { productId } });
         if (!product) {
             return res.status(404).json({ message: 'Product not found' });
         }
 
-        // 2. Update the product details
-        await product.update({ productName, description, price, stock });
+        // 2. Update the product details and, if given, replace its categories
+        Object.assign(product, { productName, description, price, stock });
+        if (categories && Array.isArray(categories)) {
+            product.Categories = categories.map((categoryId) => ({ categoryId: Number(categoryId) }));
+        }
+        await products.save(product);
 
         // 3. Update associated images (replace old ones)
         if (images && Array.isArray(images)) {
+            const productImages = db.getRepository(ProductImage);
+
             // Delete old images
-            await ProductImage.destroy({ where: { productId } });
+            await productImages.delete({ productId: product.productId });
 
             // Add new images
-            const imageRecords = images.map((imageUrl) => ({
+            await productImages.insert(images.map((imageUrl) => ({
                 imageUrl,
-                productId,
-            }));
-            await ProductImage.bulkCreate(imageRecords);
+                productId: product.productId,
+            })));
         }
 
-        // 4. Update associated categories (replace old ones)
-        if (categories && Array.isArray(categories)) {
-            // Delete old category associations
-            await ProductCategory.destroy({ where: { productId } });
-
-            // Add new category associations
-            const categoryRecords = categories.map((categoryId) => ({
-                categoryId,
-                productId,
-            }));
-            await ProductCategory.bulkCreate(categoryRecords);
-        }
-
-        // 5. Return a success response
+        // 4. Return a success response
         res.status(200).json({ message: 'Product updated successfully', product });
 
     } catch (error) {

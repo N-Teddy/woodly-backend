@@ -1,30 +1,17 @@
 const blogService = require('../services/blog.service')
-const { BlogPost, BlogCategory, BlogTag} = require('../models')
+const db = require('../../config/database')
+const { BlogPost } = require('../models')
 
 const addPost = async (req, res) => {
-    const add = await blogService.addPost(req.blog, req.tag, req.category)
+    const add = await blogService.addPost(req.blog, req.category, req.tag)
     res.status(201).json(add)               
 }
 
 const getPost = async (req, res) => {
     try {
-        const posts = await BlogPost.findAll({
-            include: [
-                {
-                    model: BlogTag,
-                    as: 'Tags',
-                    through: { attributes: [] },
-                    required: false,
-                },
-                {
-                    model: BlogCategory,
-                    as: 'Categories',
-                    through: { attributes: [] },
-                    required: false,
-                }
-            ],
-            distinct: true,
-            logging: console.log
+        const posts = await db.getRepository(BlogPost).find({
+            relations: { Tags: true, Categories: true },
+            order: { blogPostId: 'ASC' }
         });
         res.status(200).json(posts)
     } catch (error) {
@@ -33,22 +20,13 @@ const getPost = async (req, res) => {
     }
 }
 
-const getOnePost = async (res, req) => {
-    const { id } = res.params
+const getOnePost = async (req, res) => {
+    const { id } = req.params
     
     try {
-        const post = await BlogPost.findOne({
+        const post = await db.getRepository(BlogPost).findOne({
             where: { blogPostId: id },
-            include: [
-                {
-                    model: BlogTag,
-                    as: 'Tags',
-                },
-                {
-                    model: BlogCategory,
-                    as: 'Categories', // This alias should match the alias defined in the relationship
-                }
-            ]
+            relations: { Tags: true, Categories: true }
         })
 
         if (!post) {
@@ -65,25 +43,14 @@ const deleteOneProduct = async (req, res) => {
     const { id } = req.params
 
     try {
-        const post = await BlogPost.findOne({
-            where: { blogPostId: id },
-            include: [
-                {
-                    model: BlogTag,
-                    as: 'Tags',
-                },
-                {
-                    model: BlogCategory,
-                    as: 'Categories', // This alias should match the alias defined in the relationship
-                }
-            ]
-        })
+        const posts = db.getRepository(BlogPost)
+        const post = await posts.findOne({ where: { blogPostId: id } })
 
         if (!post) {
             return res.status(404).json({ message: 'Post not found' })
         }
 
-        await post.destroy();
+        await posts.delete({ blogPostId: post.blogPostId });
 
         res.status(200).json({
             error: false,

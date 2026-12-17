@@ -1,10 +1,10 @@
 
-const ProductCategory = require('../models/ProductCategory')
-const { ProductImage, Product, Category } = require('../models')
+const db = require('../../config/database')
+const { Product } = require('../models')
 
 const verifyIfIsUnique = async (model, field, value) => {
 
-    return await model.findOne({ where: { [field]: value } });
+    return await db.getRepository(model).findOne({ where: { [field]: value } });
 
 }
 
@@ -17,38 +17,21 @@ const addProduct = async (product, images, category) => {
         throw new Error('At least one image is required.');
     }
 
-    // Create the product
-    const createdProduct = await Product.create(product);
+    const products = db.getRepository(Product);
 
-    // Save associated images
-    const imageRecords = images.map(imagePath => ({
-        productId: createdProduct.productId,
-        imageUrl: imagePath,
-    }));
-    await ProductImage.bulkCreate(imageRecords);
-
-    // Associate product with categories
+    // Create the product with its images and link its categories
     const categoryArray = Array.isArray(category) ? category : [category]; // Ensure it's an array
-    await createdProduct.addCategories(categoryArray);
+    const { productId } = await products.save({
+        ...product,
+        Images: images.map(imageUrl => ({ imageUrl })),
+        Categories: categoryArray.map(categoryId => ({ categoryId }))
+    });
 
     // Retrieve the full product with associations
-    const fullProduct = await Product.findOne({
-        where: { productId: createdProduct.productId },
-        include: [
-            {
-                model: Category,
-                as: 'Categories',
-                through: { attributes: [] }, // Exclude join table attributes
-                required: false
-            },
-            {
-                model: ProductImage,
-                as: 'Images',
-                attributes: ['productImageId', 'productId', 'imageUrl'],
-                required: false
-            }
-        ],
-        distinct: true
+    const fullProduct = await products.findOne({
+        where: { productId },
+        relations: { Categories: true, Images: true },
+        order: { Images: { productImageId: 'ASC' } }
     });
 
     return {
